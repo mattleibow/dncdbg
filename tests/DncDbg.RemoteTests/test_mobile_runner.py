@@ -36,6 +36,39 @@ class MobileRunnerTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.output)
 
+    def test_android_fixture_install_requires_confirmed_absence_and_tracks_success(self):
+        args = Namespace(platform="android", device="test-device", output=self.output,
+                         app=self.output / "fixture.apk", assets=self.output)
+        for listing, install_succeeds, expected, owned in (
+                (subprocess.CompletedProcess([], 0, "", ""), True, "after install", True),
+                (subprocess.CompletedProcess([], 0, "package:com.dncdbg.androidtests.other\n", ""),
+                 True, "after install", True),
+                (subprocess.CompletedProcess([], 0, "package:com.dncdbg.androidtests\n", ""),
+                 True, "Refusing to replace", False),
+                (subprocess.CompletedProcess([], 1, "", "device offline"),
+                 True, "Cannot verify", False),
+                (subprocess.CompletedProcess([], 0, "", ""), False, "install failed", False)):
+            with self.subTest(listing=listing):
+                with patch("run_direct.adb_path", return_value="adb"):
+                    app = FixtureApp(args)
+
+                def device(*command, **kwargs):
+                    if command[:4] == ("shell", "pm", "list", "packages"):
+                        return listing
+                    if command[0] == "install":
+                        if not install_succeeds:
+                            raise RuntimeError("install failed")
+                        return subprocess.CompletedProcess(command, 0, "Success", "")
+                    raise RuntimeError("after install")
+
+                with patch("run_direct.APP", "com.dncdbg.androidtests"), patch.object(app, "run"), \
+                        patch.object(app, "device", side_effect=device) as run:
+                    with self.assertRaisesRegex(RuntimeError, expected):
+                        app.prepare(debugger_only=True)
+                self.assertEqual(app.installed, owned)
+                self.assertEqual(any(call.args[0] == "install" for call in run.call_args_list),
+                                 expected in ("after install", "install failed"))
+
     def test_android_tools_require_explicit_sdk(self):
         with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(RuntimeError, "ANDROID_HOME"):
             android_sdk()

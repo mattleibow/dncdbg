@@ -37,8 +37,8 @@ public static class TargetManifestPolicy
             _ => throw new PlatformNotSupportedException("Unqualified target runtime architecture."),
         };
         if (profile.Os != os || profile.Architecture != architecture)
-            throw new InvalidDataException("Target OS/architecture must match its exact runtime profile.");
-        if (PrivateBootstrapPolicy.Validate(profile.Runtime, ["DllMain", "CoreCLRCreateCordbObject3"]) is { } mismatch)
+            throw new InvalidDataException("Target OS/architecture must match its runtime profile.");
+        if (PrivateBootstrapPolicy.Validate(profile.Runtime, PrivateBootstrapPolicy.RequiredExports) is { } mismatch)
             throw new PlatformNotSupportedException(mismatch);
         TargetAgentIdentity agent = profile.Agent;
         if (string.IsNullOrWhiteSpace(agent.Name) || agent.ProtocolVersion != RemoteProtocol.Version ||
@@ -70,7 +70,7 @@ public static class TargetManifestPolicy
             endpoint.SessionId != session || endpoint.ProcessId != process.Id)
             throw new InvalidDataException("Manifest/endpoint/process ownership or generation mismatch.");
         if (manifest.Profile.Os != expected.Os || manifest.Profile.Architecture != expected.Architecture ||
-            manifest.Profile.Runtime != expected.Runtime || manifest.Profile.Agent != expected.Agent ||
+            !PrivateBootstrapPolicy.SameImages(expected.Runtime, manifest.Profile.Runtime) || manifest.Profile.Agent != expected.Agent ||
             !manifest.Profile.Capabilities.Order().SequenceEqual(expected.Capabilities.Order(), StringComparer.Ordinal))
             throw new InvalidDataException("Observed target runtime, agent or capabilities differ from the trusted deployment profile.");
     }

@@ -72,17 +72,24 @@ elif args.rid in ("iossimulator-arm64", "ios-arm64"):
                "arm64-apple-ios15.0-simulator" if args.rid == "iossimulator-arm64" else "arm64-apple-ios15.0",
                "-isysroot", sdk, "-c", "-o", str(obj)]
 else:
+    ndk_home = os.environ.get("ANDROID_NDK_HOME")
     sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-    if not sdk:
-        raise SystemExit("Set ANDROID_HOME to the installed Android SDK.")
-    ndk = Path(sdk) / "ndk/29.0.14206865"
-    host = {"Darwin": "darwin-x86_64", "Linux": "linux-x86_64"}.get(platform.system())
+    if not ndk_home and not sdk:
+        raise SystemExit("Set ANDROID_HOME to the installed Android SDK, or ANDROID_NDK_HOME to an NDK.")
+    # ANDROID_NDK_HOME lets a host build (for example dotnet/android with NDK 28.2) reuse its selected NDK.
+    ndk = Path(ndk_home) if ndk_home else Path(sdk) / "ndk/29.0.14206865"
+    if not ndk.is_dir():
+        raise SystemExit(f"Android NDK not found: {ndk}")
+    host = {"Darwin": "darwin-x86_64", "Linux": "linux-x86_64", "Windows": "windows-x86_64"}.get(platform.system())
     if host is None:
-        raise SystemExit("Native mobile helpers require macOS or Linux.")
+        raise SystemExit("Native mobile helpers require macOS, Linux or Windows.")
     target = "x86_64-linux-android" if args.rid == "android-x64" else "aarch64-linux-android"
-    compiler = ndk / f"toolchains/llvm/prebuilt/{host}/bin/{target}24-clang++"
+    bin_dir = ndk / f"toolchains/llvm/prebuilt/{host}/bin"
+    # The Windows NDK wrapper is a .cmd script that mangles quoted defines; call clang++ directly.
+    compiler = [str(bin_dir / "clang++.exe"), f"--target={target}24"] if host == "windows-x86_64" \
+        else [str(bin_dir / f"{target}24-clang++")]
     library = out / "libdncdbg_target.so"
-    command = [str(compiler), *common, "-shared", "-static-libstdc++", "-ldl", "-o", str(library)]
+    command = [*compiler, *common, "-shared", "-static-libstdc++", "-ldl", "-o", str(library)]
 subprocess.run(command, cwd=ROOT, check=True)
 if args.rid in ("iossimulator-arm64", "ios-arm64"):
     subprocess.run(["xcrun", "ar", "rcs", str(library), str(obj)], check=True)

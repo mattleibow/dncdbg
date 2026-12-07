@@ -17,24 +17,65 @@ import uuid
 import zipfile
 
 from fake_adb import FakeAdbDaemon
+from process_tools import start_owned, stop_owned
 
 ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = ROOT / "src/DncDbg.Dap/bin/Release/net10.0/dncdbg-dap.dll"
-IDENTITIES = {
-    "AndroidX64": [
-        "Android", "A3ABA7AECC5E3B02CEF376BA080FEEFD5D3C992F", "CEB01AE9B0CCCE2437C768CB2EE1BE0E719D6B60903F5521AEDFA1C7D16FD736",
-        "6182AB42360380FF67C9F829EBCEBEFE500D51D2", "911AEE78E1143BD419228C4D2B768DE7092DEC2586867AF07CB08F274935C3A1",
-        "7EB51F456695097C1DCD69996D6929B605F9685A", "FD0CA02BF29CB75A23C7E96F53E1B10CAFB5ED0829A9DD39E3C7AB1C20B8C6E8"],
-    "Android": [
-        "Android", "F741D77EAE68D01DA37161129423DEC3AA9DFBF9", "E2FAE5E1F10FA61CDE54D9CC8E6E4537C3EDCE24B8E0216E078F655B04EACC92",
-        "25A4607527A49B76F797C582AFB6D45338D2DB85", "363A647DCADB9D8200F2098B9C4313A6EC38735D970B6F2890D7A9951932A52A",
-        "5A52173745A3C9B69D48A6A27B9E045C5DEAC1B4", "7956F691D19540801FC55E91D7F2F7258E26C0107C3F7E2B8AF709850E0AA3DB"],
-    "iOS": [
-        "iOSSimulator", "6907233237423C4CB8189F481F1CF5DA", "2AD1DCECBA0C66483A774B7CC77345E47C11456320602A48BCA5E4AB40155476",
-        "E5520AE2A6593A3A9CBE2DD3B8B60DA7", "A6D01239286F0141DC3D6A90E425C022F96340CA052B41757D2AB26CC84FC0DC",
-        "2267F3F5CDC63995B4E0D3B89F52C148", "81CB0104D53425EC22F006C382D706370C4B2A5A99A54FE816866C25ACF06928"],
-}
+RUNTIME_STAMP = b"@(#)Version 11.0.26.42528"
+RUNTIME_NAMES = ["libcoreclr", "libmscordbi", "libmscordaccore"]
 
+
+def fake_elf(machine, build_id):
+    image = bytearray(156)
+    image[0:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<H", image, 18, machine)
+    struct.pack_into("<Q", image, 32, 64)
+    struct.pack_into("<HH", image, 54, 56, 1)
+    struct.pack_into("<I", image, 64, 4)
+    struct.pack_into("<Q", image, 72, 120)
+    struct.pack_into("<Q", image, 96, 36)
+    struct.pack_into("<III", image, 120, 4, 20, 3)
+    image[132:136] = b"GNU\0"
+    image[136:156] = build_id
+    return bytes(image) + RUNTIME_STAMP
+
+
+def fake_macho(uuid_bytes):
+    image = bytearray(236)
+    struct.pack_into("<IIII", image, 0, 0xfeedfacf, 0x0100000c, 0, 0)
+    struct.pack_into("<II", image, 16, 3, 200)
+    struct.pack_into("<II", image, 32, 0x1b, 24)
+    image[40:56] = uuid_bytes
+    struct.pack_into("<III", image, 56, 0x32, 24, 7)
+    struct.pack_into("<II", image, 80, 0x19, 152)
+    struct.pack_into("<I", image, 144, 1)
+    image[152:158] = b"__text"
+    struct.pack_into("<Q", image, 192, 4)
+    struct.pack_into("<I", image, 200, 232)
+    image[232:236] = uuid_bytes[:4]
+    return bytes(image) + RUNTIME_STAMP
+
+
+def runtime_images(platform):
+    """Synthetic runtime/DBI/DAC images; the host reads the expected identities from the package."""
+    if platform == "iOS":
+        return {name + ".dylib": fake_macho(bytes([index + 1]) * 16) for index, name in enumerate(RUNTIME_NAMES)}
+    machine = 62 if platform == "AndroidX64" else 183
+    return {name + ".so": fake_elf(machine, bytes([index + 1 + (8 if machine == 62 else 0)]) * 20)
+            for index, name in enumerate(RUNTIME_NAMES)}
+
+
+def image_identity(image):
+    if image.startswith(b"\x7fELF"):
+        return image[136:156].hex().upper(), hashlib.sha256(image).hexdigest().upper()
+    return image[40:56].hex().upper(), hashlib.sha256(image[232:236]).hexdigest().upper()
+
+
+IDENTITIES = {
+    platform: ["iOSSimulator" if platform == "iOS" else "Android"] +
+              [value for image in runtime_images(platform).values() for value in image_identity(image)]
+    for platform in ("AndroidX64", "Android", "iOS")
+}
 FEATURES = ["sourceBreakpoints", "threads", "modules", "scopes", "variables", "safeEvaluate",
             "pause", "stepIn", "next", "stepOut", "exceptions"]
 AGENT_IMAGE = b"fixture native agent:" + b"b" * 64
@@ -293,8 +334,8 @@ class Remote:
 
 class Dap:
     def __init__(self, env, timeout=15, adapter=None, arguments=()):
-        self.process = subprocess.Popen(["dotnet", str(adapter or ADAPTER), *arguments], cwd=ROOT, env=env,
-                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.process = start_owned(["dotnet", str(adapter or ADAPTER), *arguments], cwd=ROOT, env=env,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.messages = queue.Queue()
         self.history = []
         self.transcript = []
@@ -354,8 +395,8 @@ class Dap:
         try:
             self.process.wait(timeout=10)
         except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+            pass
+        stop_owned(self.process)
         self.process.stdout.close()
         if not self.process.stderr.closed:
             self.stderr = self.process.stderr.read().decode(errors="replace")
@@ -413,6 +454,8 @@ class MobileDapTests(unittest.TestCase):
         if apple:
             app = self.state / "Fixture.app"
             (app / "DncDbg.MauiTestApp").write_bytes(LINKED_IMAGE)
+            for name, data in runtime_images("iOS").items():
+                (app / name).write_bytes(data)
             image = "DncDbg.MauiTestApp"
             digest = bundle_hash(app)
         else:
@@ -420,6 +463,8 @@ class MobileDapTests(unittest.TestCase):
             image = "lib/" + ("x86_64" if rid == "android-x64" else "arm64-v8a") + "/libdncdbg_target.so"
             with zipfile.ZipFile(app, "w") as package:
                 package.writestr(image, AGENT_IMAGE)
+                for name, data in runtime_images("AndroidX64" if rid == "android-x64" else "Android").items():
+                    package.writestr(image.rsplit("/", 1)[0] + "/" + name, data)
             digest = hashlib.sha256(app.read_bytes()).hexdigest().upper()
         (self.state / "assets/dncdbg-agent.json").write_text(json.dumps(fake_agent(options["runtimeIdentifier"])))
         (self.state / "assets/dncdbg-package.json").write_text(json.dumps({
@@ -466,6 +511,8 @@ class MobileDapTests(unittest.TestCase):
         arguments = self.arguments(self.options("android"))
         with zipfile.ZipFile(self.state / "fixture.apk", "w") as package:
             package.writestr("lib/arm64-v8a/libdncdbg_target.so", b"altered native code:" + b"b" * 64)
+            for name, data in runtime_images("Android").items():
+                package.writestr("lib/arm64-v8a/" + name, data)
         path = self.state / "assets/dncdbg-package.json"
         identity = json.loads(path.read_text())
         identity["PackageSha256"] = hashlib.sha256((self.state / "fixture.apk").read_bytes()).hexdigest().upper()

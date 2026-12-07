@@ -10,8 +10,10 @@ internal static class TargetContractChecks
     public static async Task RunAsync(Action<bool, string> check, CancellationToken token)
     {
         string session = new('a', 32);
-        PrivateBootstrapIdentity runtime = PrivateBootstrapPolicy.NativeHostBuilds.Single(x =>
-            x.Platform == "LinuxNativeHost" && x.Architecture == "X64");
+        var runtime = new PrivateBootstrapIdentity("LinuxNativeHost", "X64", "11.0.0-rc.1.26425.128",
+            "8690E42653274E4C3B79432A004274ECF37F6BAF", "6D38A042803BED1CA3C6D98A76B0A0707A572366DA0F88918FA06E4B87FDBB3D",
+            "500279BBE68B8C45A2F7B2CD3B9163A86542D99C", "64B5CA1BD26EF8E833F6CBC4D39EED7BC3B4D31D1C0D1C6C822FD6A32ABAAD42",
+            "E83F7863DE84B2BA1E35BF2456755A73D0CF6E0B", "B2E2C7CFACDFE131912AEAEC034BB9BF91D7C711104E76C3480EAEE02E643F9E");
         var agent = new TargetAgentIdentity("dncdbg-target", "linux-x64", RemoteProtocol.Version,
             RemoteContract.ModelVersion, new string('b', 64), new string('c', 64));
         var profile = new TargetProfile(1, "linux", "x64", runtime, agent, ["sourceBreakpoints", "threads", "safeEvaluate"]);
@@ -194,6 +196,16 @@ internal static class TargetContractChecks
             catch (OperationCanceledException) { }
             try { using var process = Process.GetProcessById(pid); check(process.HasExited, "canceled owned command is reaped"); }
             catch (ArgumentException) { check(true, "canceled owned command is reaped"); }
+            try
+            {
+                await RemoteCommand.RunAsync(waiting with { TimeoutSeconds = 1 }, token);
+                throw new InvalidOperationException("Command deadline was not enforced.");
+            }
+            catch (TimeoutException error)
+            {
+                check(error.Message.Contains("1-second", StringComparison.Ordinal) && error.InnerException is OperationCanceledException,
+                    "command deadline reports a timeout instead of caller cancellation");
+            }
             var flood = command with { Arguments = command.Arguments[..^literal.Length].Select(x =>
                 x == "--command-helper" ? "--command-flood" : x).ToArray(), TimeoutSeconds = 2 };
             var bound = Stopwatch.StartNew();

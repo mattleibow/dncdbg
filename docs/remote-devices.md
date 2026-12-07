@@ -22,14 +22,16 @@ of a particular commit. Consult exact-head CI/evidence. A capacity cancellation,
 missing KVM/image/runtime, cleanup error or failed prerequisite is red, never a
 skip. A device transport contract/fake does not count as physical-device execution.
 
-Remote target images are **exact-build pinned**. Current target runtime and mobile
-SDK/workload packages include their actual upstream .NET 11 RC1 versions; those
-versions are not relabeled or presented as a stable Microsoft runtime release.
+Remote target images are **bound to the deployed package**. Admission requires
+private CoreCLR 11.0 or later on a known platform/architecture, well-formed build
+IDs and code hashes, three distinct runtime/DBI/DAC images and the required DBI
+exports. The host then reads the runtime, DBI and DAC images from the APK
+(`lib/<abi>/`) or app bundle and requires the agent's observed identities to be
+equal to them. Native-host targets compare against the selected runtime directory.
 The host API/configuration is stable; CoreCLR private DBI startup remains a private,
-version-fragile implementation dependency. Mono, NativeAOT, arbitrary framework
-versions and unlisted OS/architecture combinations are rejected. Adding another
-image requires exact build IDs/hashes/exports plus qualification, not a manifest
-override or roll-forward switch.
+version-fragile implementation dependency: a later runtime with a changed private
+ABI can fail at startup instead of being refused. Mono, NativeAOT, runtimes below
+11.0 and unlisted OS/architecture combinations are rejected.
 
 ## Common launch settings
 

@@ -17,9 +17,9 @@ from mobile_tools import adb_path, tool_environment
 from test_dap import Dap, ROOT, remote_launch
 
 
-def copy_debug_assets(source, destination):
+def copy_debug_assets(source, destination, names=("DncDbg.MauiTestApp", "DncDbg.ReloadFixture")):
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ("DncDbg.MauiTestApp", "DncDbg.ReloadFixture"):
+    for name in names:
         for extension in ("dll", "pdb"):
             shutil.copyfile(source / f"{name}.{extension}", destination / f"{name}.{extension}")
     for metadata in ("dncdbg-agent.json", "dncdbg-package.json"):

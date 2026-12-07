@@ -47,7 +47,7 @@ public sealed class AndroidTargetProvider : IRemoteTargetProvider
         if (!string.IsNullOrEmpty(server) && !server.StartsWith("localfilesystem:", StringComparison.Ordinal) &&
             !server.StartsWith("tcp:127.0.0.1:", StringComparison.Ordinal) && !server.StartsWith("tcp:localhost:", StringComparison.Ordinal))
             throw new ArgumentException("A remote plaintext ADB daemon cannot carry debugger credentials.");
-        Profile = ApplicationProfiles.ForRid(options.RuntimeIdentifier, agentManifest);
+        Profile = ApplicationProfiles.ForRid(options.RuntimeIdentifier, agentManifest, options.AppPath);
         package = ApplicationPackagePolicy.Read(agentManifest);
     }
 

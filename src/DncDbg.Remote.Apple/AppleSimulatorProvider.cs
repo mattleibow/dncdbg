@@ -36,7 +36,7 @@ public sealed class AppleSimulatorProvider : IRemoteTargetProvider
             !Regex.IsMatch(options.ApplicationId, @"\A[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+\z") ||
             !Directory.Exists(options.AppPath) || !options.AppPath.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Apple simulator targets require exact IDs and an installable app bundle.");
-        Profile = ApplicationProfiles.ForRid("iossimulator-arm64", agentManifest);
+        Profile = ApplicationProfiles.ForRid("iossimulator-arm64", agentManifest, options.AppPath);
         package = ApplicationPackagePolicy.Read(agentManifest);
     }
 

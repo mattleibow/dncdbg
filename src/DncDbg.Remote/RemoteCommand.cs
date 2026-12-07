@@ -36,6 +36,7 @@ public static partial class RemoteCommand
     public static async Task<CommandResult> RunAsync(CommandSpec command, CancellationToken token, Action<int>? started = null)
     {
         Validate(command);
+        CancellationToken caller = token;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(command.TimeoutSeconds));
         token = deadline.Token;
@@ -64,6 +65,10 @@ public static partial class RemoteCommand
                 try { await process.StandardInput.WriteAsync(command.Input.AsMemory(), token); }
                 finally { process.StandardInput.Close(); }
             }
+        }
+        catch (OperationCanceledException timeout) when (!caller.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Device command '{command.Executable}' exceeded its {command.TimeoutSeconds}-second timeout.", timeout);
         }
         finally
         {

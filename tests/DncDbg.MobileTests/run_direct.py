@@ -15,7 +15,13 @@ from process_tools import run_owned
 from run_device import verify_ui, ios_ui_port, Ui, copy_debug_assets
 from test_dap import Dap, remote_launch
 
-APP = "com.dncdbg.mobiletests"
+FIXTURES = {
+    "maui": ("com.dncdbg.mobiletests", "tests/DncDbg.MauiTestApp/MainPage.xaml.cs",
+             "DncDbg.MauiTestApp", ("DncDbg.MauiTestApp", "DncDbg.ReloadFixture")),
+    "android": ("com.dncdbg.androidtests", "tests/DncDbg.AndroidTestApp/MainActivity.cs",
+                "DncDbg.AndroidTestApp", ("DncDbg.AndroidTestApp",)),
+}
+APP, SOURCE, ASSEMBLY, ASSET_NAMES = FIXTURES["maui"]
 LEASE_ERROR = "The DevFlow broker lease authority is temporarily unavailable."
 
 
@@ -29,6 +35,8 @@ def unavailable_broker_environment(output):
                           f"print(json.dumps({{'exit_code': 1, 'output': {LEASE_ERROR!r}, 'retryable': False}}),flush=True)\n"
                           "sys.exit(1)\n")
     executable.chmod(0o700)
+    if os.name == "nt":
+        (directory / "maui.cmd").write_text(f'@"{sys.executable}" "%~dp0maui" %*\n')
     return dict(os.environ) | {"PATH": str(directory) + os.pathsep + os.environ["PATH"],
                                "DNCDBG_BROKER_FAILURE_LOG": str(trace)}, trace
 
@@ -85,10 +93,15 @@ class FixtureApp:
         def verify(path):
             self.run("dotnet", str(verifier), "verify-mobile", str(path),
                      str(self.args.assets / "dncdbg-agent.json"))
-        verify(self.args.app)
-        self.installed = True
         if self.serial:
-            self.device("install", "-r", str(self.args.app))
+            verify(self.args.app)
+            installed = self.device("shell", "pm", "list", "packages", APP, check=False)
+            if installed.returncode != 0:
+                raise RuntimeError("Cannot verify that the Android fixture package is absent before install.")
+            if "package:" + APP in installed.stdout.splitlines():
+                raise RuntimeError("Refusing to replace an existing Android fixture installation.")
+            self.device("install", str(self.args.app))
+            self.installed = True
             self.device("shell", "am", "force-stop", APP)
             installed = self.device("shell", "pm", "path", APP).stdout.strip()
             if not installed.startswith("package:/data/app/") or "\n" in installed or not installed.endswith("/base.apk"):
@@ -101,7 +114,9 @@ class FixtureApp:
                 actual.unlink(missing_ok=True)
             self.device("shell", "run-as", APP, "mkdir", "-p", "files")
         else:
+            verify(self.args.app)
             self.run("xcrun", "simctl", "install", self.args.device, str(self.args.app))
+            self.installed = True
             installed = self.run("xcrun", "simctl", "get_app_container", self.args.device, APP, "app").stdout.strip()
             verify(installed)
             self.container = Path(self.run("xcrun", "simctl", "get_app_container", self.args.device, APP, "data").stdout.strip())
@@ -185,7 +200,7 @@ def state(count, result):
 
 
 def dap_proof(app, args, assets, environment):
-    source = ROOT / "tests/DncDbg.MauiTestApp/MainPage.xaml.cs"
+    source = ROOT / SOURCE
     line = next(i + 1 for i, row in enumerate(source.read_text().splitlines()) if "// MOBILE_BREAKPOINT:" in row)
     dap = Dap(environment, timeout=120)
     pool = ThreadPoolExecutor(max_workers=1)
@@ -258,19 +273,24 @@ def main():
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--fixture", choices=sorted(FIXTURES), default="maui")
     parser.add_argument("--proof", choices=["client", "dap", "ui"], default="client")
     parser.add_argument("--disconnect-stopped", action="store_true")
     parser.add_argument("--ui-session")
     parser.add_argument("--ui-port", type=int)
     parser.add_argument("--runtime-identifier", choices=["iossimulator-arm64", "android-arm64", "android-x64"])
     args = parser.parse_args()
+    global APP, SOURCE, ASSEMBLY, ASSET_NAMES
+    APP, SOURCE, ASSEMBLY, ASSET_NAMES = FIXTURES[args.fixture]
+    if args.fixture == "android" and (args.platform != "android" or args.proof == "ui"):
+        parser.error("The Android fixture supports only the independent Android client and DAP proofs.")
     if args.proof == "ui" and (not args.ui_session or args.ui_port is None or not 0 < args.ui_port <= 65535):
         parser.error("The DevFlow-only proof requires its explicit run identity and configured agent port.")
     args.app, args.output = args.app.resolve(), args.output.resolve()
     args.output.mkdir(parents=True)
     if args.runtime_identifier is None:
         args.runtime_identifier = "iossimulator-arm64" if args.platform == "ios" else "android-arm64"
-    assets = copy_debug_assets(args.assets, args.output / "assets")
+    assets = copy_debug_assets(args.assets, args.output / "assets", ASSET_NAMES)
     app = FixtureApp(args)
     environment, trace = unavailable_broker_environment(args.output) if args.proof != "ui" else (None, None)
     if environment is not None and app.serial:
@@ -297,8 +317,8 @@ def main():
                     path.write_text(json.dumps(value))
                     path.chmod(0o600)
                 app.run("dotnet", "tests/DncDbg.RemoteTests/bin/Release/net10.0/DncDbg.RemoteTests.dll",
-                        "--mobile-proof", str(assets / "endpoint.json"), str(ROOT / "tests/DncDbg.MauiTestApp/MainPage.xaml.cs"),
-                        str(assets / "DncDbg.MauiTestApp.dll"), str(assets / "DncDbg.MauiTestApp.pdb"),
+                        "--mobile-proof", str(assets / "endpoint.json"), str(ROOT / SOURCE),
+                        str(assets / f"{ASSEMBLY}.dll"), str(assets / f"{ASSEMBLY}.pdb"),
                         str(assets / "fixture.json"), "disconnect" if args.disconnect_stopped else "continue",
                         timeout=180, log="direct-proof.log", env=environment)
                 app.native_cleanup()

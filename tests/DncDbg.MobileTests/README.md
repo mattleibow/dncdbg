@@ -91,15 +91,44 @@ does not overwrite the image's existing SDK, and discards verified download
 archives after installing them to bound disk usage. Small URL/hash/revision
 reports are uploaded; archives and extracted tools are not.
 
-These OS/tool pins supplement, not replace, the exact **runtime/DBI/DAC
-build IDs and code hashes** in `PrivateBootstrapPolicy.SupportedBuilds`. Actual
-capability/preflight/DAP requests must pass that policy; filenames or product
-versions alone are insufficient. Android x64 was derived from
-`Microsoft.NETCore.App.Runtime.android-x64/11.0.0-rc.1.26425.128`:
-the three ELF machine IDs are **62**, and the DBI exports both `DllMain` and
-`CoreCLRCreateCordbObject3`. Its build IDs/full-file SHA-256 values are pinned
-separately from local arm64 and desktop Linux, and the adapter verifies the
+These OS/tool pins supplement the **runtime/DBI/DAC identity binding** in
+`PrivateBootstrapPolicy`. Capability/preflight/DAP requests must report build
+IDs and code hashes equal to the images in the deployed APK/app; filenames or
+product versions alone are insufficient. The policy requires CoreCLR 11.0 or
+later, the ELF/Mach-O format of the requested platform and a DBI that exports
+both `DllMain` and `CoreCLRCreateCordbObject3`. The adapter verifies the
 requested RID's architecture against the actual target capability.
+
+## Physical/existing Android device proof (plain Android fixture)
+
+The unified command above always creates its own AVD. To prove the debugger on
+an **already-running, explicitly selected** device or emulator (for example a
+physical phone, or an emulator that a CI job started), build the plain
+[`DncDbg.AndroidTestApp`](../DncDbg.AndroidTestApp/README.md) fixture and run
+the internal `run_direct.py` helper with `--fixture android`. This path does not
+boot, reset or delete any device, and does not need the MAUI workload, DevFlow
+or `maui` CLI. It runs only the independent debugger proofs:
+
+```sh
+# Prerequisites: root .NET 10 SDK on PATH (repo tools), ANDROID_HOME, Java 21+.
+dotnet build tests/DncDbg.RemoteTests -c Release
+dotnet build src/DncDbg.Dap -c Release
+dotnet build src/DncDbg.TargetControl -c Debug
+OUT=tests/DncDbg.AndroidTestApp/bin/Debug/net12.0-android/android-arm64
+for proof in "" "--disconnect-stopped" "--proof dap"; do
+  python3 tests/DncDbg.MobileTests/run_direct.py --platform android --fixture android \
+    --device SERIAL --runtime-identifier android-arm64 \
+    --app $OUT/com.dncdbg.androidtests-Signed.apk --assets $OUT \
+    --output build/validation/android-device-$RANDOM $proof
+done
+```
+
+Use `android-x64` (and its output folder) for an x86_64 emulator. Each run
+installs, proves and uninstalls the fixture and removes only its own ADB
+forwards. It never changes device users. `report.json`, `direct-proof.log`,
+`native-report.jsonl` and (for DAP) `dap.json` are written to the output
+folder. This helper also runs on Windows hosts; there it owns the started
+process tree with `taskkill /T` instead of a POSIX process group.
 
 ## What the command owns and proves
 

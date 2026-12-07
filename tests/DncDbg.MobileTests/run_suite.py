@@ -181,6 +181,7 @@ class Suite:
                     f"Required Android emulator {self.android['emulatorVersion']} unavailable.")
             require(properties(sdk / f"ndk/{self.android['ndk']}/source.properties").get("Pkg.Revision") == self.android["ndk"],
                     "Pinned Android NDK unavailable.")
+            self.env["ANDROID_NDK_HOME"] = str(sdk / "ndk" / self.android["ndk"])
             tools = sdk / "build-tools" / self.android["buildTools"]
             require(properties(tools / "source.properties").get("Pkg.Revision") == self.android["buildTools"] and
                     (tools / "aapt2").is_file() and (tools / "lib/apksigner.jar").is_file(),

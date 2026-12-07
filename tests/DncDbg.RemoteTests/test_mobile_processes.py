@@ -29,6 +29,9 @@ def waiting_child():
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         print(json.dumps({"child": os.getpid(), "port": listener.getsockname()[1]}), flush=True)
+        if os.name == "nt":
+            while True:
+                time.sleep(1)
         while True:
             signal.pause()
 
@@ -52,6 +55,14 @@ def waiting_parent(destination):
     if child.poll() is None:
         child.terminate()
     child.wait(timeout=1)
+
+
+def exiting_parent(destination):
+    child = subprocess.Popen([sys.executable, __file__, "--waiting-child"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    record = json.loads(child.stdout.readline())
+    record["parent"] = os.getpid()
+    Path(destination).write_text(json.dumps(record))
 
 
 @unittest.skipUnless(os.name == "posix", "The simulator/emulator runner requires POSIX process groups")
@@ -123,6 +134,56 @@ class ProcessOwnershipTests(unittest.TestCase):
             shutil.rmtree(directory)
 
 
+@unittest.skipUnless(os.name == "nt", "Windows Job Object ownership test")
+class WindowsProcessOwnershipTests(unittest.TestCase):
+    def test_job_kills_child_after_parent_exits(self):
+        directory = validate.ROOT / "build/validation/process-ownership" / f"{os.getpid()}-{time.time_ns()}"
+        directory.mkdir(parents=True)
+        record = directory / "pids.json"
+        process = validate.start_owned([sys.executable, __file__, "--exiting-parent", str(record)])
+        child = None
+        kernel32 = None
+        try:
+            process.wait(timeout=10)
+            owned = json.loads(record.read_text())
+            import ctypes
+            from ctypes import wintypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+            kernel32.IsProcessInJob.restype = wintypes.BOOL
+            kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+            kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel32.WaitForSingleObject.restype = wintypes.DWORD
+            kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            kernel32.TerminateProcess.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            child = kernel32.OpenProcess(0x00101000, False, owned["child"])
+            self.assertTrue(child, "OpenProcess must inspect the test child")
+            member = wintypes.BOOL()
+            self.assertTrue(kernel32.IsProcessInJob(child, process._dncdbg_job, member))
+            self.assertTrue(member.value, "The child must inherit the owned Job Object")
+            exit_code = wintypes.DWORD()
+            self.assertTrue(kernel32.GetExitCodeProcess(child, ctypes.byref(exit_code)))
+            self.assertEqual(exit_code.value, 259, "The child must remain alive after its parent exits")
+            validate.stop_owned(process)
+            self.assertEqual(kernel32.WaitForSingleObject(child, 5000), 0,
+                             "Terminating the owned Job Object must kill the orphaned child")
+        finally:
+            if getattr(process, "_dncdbg_job", None) is not None:
+                validate.stop_owned(process)
+            if child:
+                exit_code = wintypes.DWORD()
+                if kernel32.GetExitCodeProcess(child, ctypes.byref(exit_code)) and exit_code.value == 259:
+                    kernel32.TerminateProcess(child, 1)
+                    kernel32.WaitForSingleObject(child, 5000)
+                kernel32.CloseHandle(child)
+            shutil.rmtree(directory)
+
+
 class ListenerOwnershipTests(unittest.TestCase):
     def test_direct_closed_listener(self):
         with socket.socket() as reserve:
@@ -169,5 +230,7 @@ if __name__ == "__main__":
         waiting_child()
     elif sys.argv[1:2] == ["--waiting-parent"]:
         waiting_parent(sys.argv[2])
+    elif sys.argv[1:2] == ["--exiting-parent"]:
+        exiting_parent(sys.argv[2])
     else:
         unittest.main()

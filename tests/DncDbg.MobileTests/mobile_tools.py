@@ -16,7 +16,7 @@ def android_sdk():
 
 
 def adb_path():
-    path = android_sdk() / "platform-tools/adb"
+    path = android_sdk() / "platform-tools" / ("adb.exe" if os.name == "nt" else "adb")
     if not path.is_file():
         raise RuntimeError(f"ADB is unavailable: {path}")
     return str(path)

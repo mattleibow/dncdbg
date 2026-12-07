@@ -24,6 +24,9 @@ Upcoming changes compared to the previous version.
 - Added `supportsReadMemoryRequest` and `supportsWriteMemoryRequest` support in Capabilities.
 
 #### Added
+- Admit CoreCLR 11.0 and later (including .NET 12) for remote/mobile targets. Exact runtime, DBI and DAC build IDs and hashes are now bound to the images in each deployed package instead of a fixed .NET 11 RC list.
+- Add the plain `net12.0-android` `DncDbg.AndroidTestApp` fixture and `run_direct.py --fixture android` for debugger proofs on an existing, explicitly selected Android device or emulator, without the MAUI workload.
+- Build the target agent on Windows hosts and accept an `ANDROID_NDK_HOME` override (verified with NDK 28.2 and 29).
 - Add the exact upstream `TestLaunchSettings` fixture and profile files; retain the previous broader matrix as `TestLaunchSettingsPrecedence`, with native-proven URL type, precedence and empty-value checks.
 - Mirrored upstream hit-count restart coverage and request-linked documentation; retained prior strict parser and lifecycle tests.
 - Added upstream `TestBreakpointHitCondition` and native-proven strict hit-condition parsing/lifecycle coverage; obsolete evaluated hit-condition expressions are now rejected at request time.

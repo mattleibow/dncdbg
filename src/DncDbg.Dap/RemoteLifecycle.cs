@@ -85,10 +85,10 @@ internal sealed class RemoteLifecycle(IRemoteTargetProvider target, ITunnelProvi
                 capabilities.Provider != "coreclr" || capabilities.Bootstrap != PrivateBootstrapPolicy.Bootstrap ||
                 capabilities.SupportedBuild is not { } identity || identity.Platform != target.ExpectedPlatform ||
                 identity.Architecture != target.ExpectedArchitecture ||
-                target.Profile is { } expected && identity != expected.Runtime ||
-                PrivateBootstrapPolicy.Validate(identity, ["DllMain", "CoreCLRCreateCordbObject3"]) is { })
+                target.Profile is { } expected && !PrivateBootstrapPolicy.SameImages(expected.Runtime, identity) ||
+                PrivateBootstrapPolicy.Validate(identity, PrivateBootstrapPolicy.RequiredExports) is { })
                 throw new PlatformNotSupportedException(capabilities.Blocker ??
-                    "The target does not provide the exact pinned private CoreCLR runtime/DBI/DAC and typed debugger model.");
+                    "The target does not provide the deployed private CoreCLR runtime/DBI/DAC and typed debugger model.");
             token.ThrowIfCancellationRequested();
             Client = client;
             journal.Record("authenticated", null, ProcessId);

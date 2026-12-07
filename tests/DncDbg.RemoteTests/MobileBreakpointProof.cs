@@ -19,7 +19,7 @@ internal static class MobileBreakpointProof
         await using RemoteDebugClient client = await RemoteDebugClient.ConnectAsync(endpoint, token);
         Require(client.Capabilities.ManagedDebugging && client.Capabilities.Bootstrap == PrivateBootstrapPolicy.Bootstrap &&
             client.Capabilities.SupportedBuild is { } supported &&
-            PrivateBootstrapPolicy.Validate(supported, ["DllMain", "CoreCLRCreateCordbObject3"]) == null, "exact pinned private capability");
+            PrivateBootstrapPolicy.Validate(supported, PrivateBootstrapPolicy.RequiredExports) == null, "admitted private CoreCLR capability");
         Console.WriteLine(JsonSerializer.Serialize(client.Capabilities, RemoteJson.Default.RemoteCapabilities));
         FixtureEndpoint fixture = JsonSerializer.Deserialize(File.ReadAllText(fixtureDescriptor), FixtureJson.Default.FixtureEndpoint)!;
         Require(fixture.SessionId == endpoint.SessionId && fixture.ProcessId == endpoint.ProcessId,

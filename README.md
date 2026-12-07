@@ -110,10 +110,11 @@ SSH, Android ADB, Apple simulator or an externally managed encrypted device rout
 All use the same session, lifecycle, versioned target manifest and debugger model.
 An IoT vendor does not implement Android paths or a separate execution engine.
 
-Remote execution admits only the **exact runtime/DBI/DAC identities and code
-hashes** in the runtime policy, including the currently pinned .NET 11 RC1 target
-images. Stable configuration is not a promise that upstream private runtime APIs
-are stable, nor permission to roll forward. Physical Android/Apple transports and
+Remote execution admits private CoreCLR **11.0 or later** on known platform/RID
+pairs. Each launch binds the agent's reported runtime/DBI/DAC build IDs and code
+hashes to the exact images inside the deployed APK or app bundle; a mismatch is
+refused. Stable configuration is not a promise that upstream private runtime APIs
+are stable: a future private ABI change can fail at startup instead of being refused. Physical Android/Apple transports and
 RID build assets are available; physical hardware has **not** been executed.
 See the [support and migration matrix](docs/remote-devices.md#support-matrix).
 The separately built [MAUI fixture](tests/DncDbg.MauiTestApp/README.md) retains its

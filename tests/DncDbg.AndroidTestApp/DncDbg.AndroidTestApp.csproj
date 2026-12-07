@@ -1,0 +1,58 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<TargetFramework>net12.0-android</TargetFramework>
+		<OutputType>Exe</OutputType>
+		<RootNamespace>DncDbg.AndroidTestApp</RootNamespace>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<Nullable>enable</Nullable>
+		<ApplicationTitle>DNCDbg Android fixture</ApplicationTitle>
+		<ApplicationId>com.dncdbg.androidtests</ApplicationId>
+		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+		<ApplicationVersion>1</ApplicationVersion>
+		<SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+		<UseMonoRuntime>false</UseMonoRuntime>
+		<AndroidSdkBuildToolsVersion Condition="'$(AndroidSdkBuildToolsVersion)' == ''">37.0.0</AndroidSdkBuildToolsVersion>
+		<DncDbgPython Condition="'$(DncDbgPython)' == '' And '$(OS)' == 'Windows_NT'">python</DncDbgPython>
+		<DncDbgPython Condition="'$(DncDbgPython)' == ''">python3</DncDbgPython>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+		<EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+	</PropertyGroup>
+	<ItemGroup Condition="'$(Configuration)' == 'Debug'">
+		<Compile Include="../FixtureControl.cs" Link="FixtureControl.cs" />
+		<ProjectReference Include="../../src/DncDbg.Remote/DncDbg.Remote.csproj" />
+		<AndroidAsset Include="../../src/licenses/JaneySprings-clrdbg.LICENSE" LogicalName="licenses/JaneySprings-clrdbg.LICENSE" />
+		<AndroidAsset Include="../../src/licenses/nlohmann-json.LICENSE" LogicalName="licenses/nlohmann-json.LICENSE" />
+		<AndroidAsset Include="../../src/licenses/Microsoft.MIT.LICENSE" LogicalName="licenses/Microsoft.MIT.LICENSE" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(Configuration)' == 'Debug' And '$(RuntimeIdentifier)' != ''">
+		<AndroidAsset Include="../../build/native-private/$(RuntimeIdentifier)/dncdbg-agent.json" LogicalName="dncdbg-agent.json" />
+		<None Include="../../build/native-private/$(RuntimeIdentifier)/dncdbg-agent.json" Link="dncdbg-agent.json" CopyToOutputDirectory="Always" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(Configuration)' == 'Debug' And '$(RuntimeIdentifier)' == 'android-arm64'">
+		<AndroidNativeLibrary Include="../../build/native-private/android-arm64/libdncdbg_target.so" Abi="arm64-v8a" />
+	</ItemGroup>
+	<ItemGroup Condition="'$(Configuration)' == 'Debug' And '$(RuntimeIdentifier)' == 'android-x64'">
+		<AndroidNativeLibrary Include="../../build/native-private/android-x64/libdncdbg_target.so" Abi="x86_64" />
+	</ItemGroup>
+
+	<Target Name="BuildDebugTargetAgent" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)' == 'Debug'">
+		<Error Condition="'$(UseMonoRuntime)' == 'true' Or '$(PublishAot)' == 'true'"
+		       Text="This qualified target agent requires CoreCLR, not Mono/NativeAOT." />
+		<Error Condition="'$(RuntimeIdentifier)' != 'android-arm64' And '$(RuntimeIdentifier)' != 'android-x64'"
+		       Text="Build this fixture for exactly one RID: -r android-arm64 or -r android-x64." />
+		<Exec Command="$(DncDbgPython) &quot;$(MSBuildProjectDirectory)/../../src/DncDbg.Remote.Target/build.py&quot; $(RuntimeIdentifier) --configuration Debug" />
+	</Target>
+	<Target Name="SealDebugMobilePackage" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+		<MSBuild Projects="$(MSBuildProjectDirectory)/../../src/DncDbg.TargetControl/DncDbg.TargetControl.csproj"
+		         Targets="Restore;Build" BuildInParallel="false"
+		         RemoveProperties="RuntimeIdentifier;RuntimeIdentifiers;TargetFrameworks;TargetFramework;SelfContained;PublishAot"
+		         Properties="Configuration=$(Configuration);TargetFramework=net10.0;SelfContained=false;RollForward=Major" />
+		<!-- The sealing tool targets .NET 10; its runtime config allows major roll-forward, and this enables preview runtimes. -->
+		<Exec Command="&quot;$(DOTNET_HOST_PATH)&quot; &quot;$(MSBuildProjectDirectory)/../../src/DncDbg.TargetControl/bin/$(Configuration)/net10.0/dncdbg-target-control.dll&quot; seal-mobile $(RuntimeIdentifier) &quot;$(OutputPath)$(ApplicationId)-Signed.apk&quot; &quot;$(MSBuildProjectDirectory)/../../build/native-private/$(RuntimeIdentifier)/dncdbg-agent.json&quot; &quot;$(OutputPath).&quot; &quot;$(AndroidSdkBuildToolsVersion)&quot;"
+		      EnvironmentVariables="DOTNET_ROLL_FORWARD_TO_PRERELEASE=1" />
+	</Target>
+
+</Project>

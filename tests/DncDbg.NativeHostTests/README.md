@@ -23,11 +23,10 @@ The target runtime is **11.0.0-rc.1.26425.128**, not whatever runtime is newest.
 If absent, the runner installs the official SHA-512-locked archive in
 [`runtime-lock.json`](runtime-lock.json) under this checkout's ignored `build/`.
 No SDK/workload/global installation is changed. `--runtime-directory PATH` can
-select an existing exact runtime. `PrivateBootstrapPolicy.NativeHostBuilds`
-separately pins macOS arm64 and Linux x64/arm64 runtime/DBI/DAC identities/code
-hashes. The original arm64 mobile tuples are retained separately from the new
-hosted Android x64 mobile tuple; no desktop DBI is ever
-substituted for a mobile DBI, and no product-version-only fallback is admitted.
+select an existing exact runtime. The host reads the runtime/DBI/DAC
+identities/code hashes from that runtime directory and requires the target to
+report the same images; no desktop DBI is ever substituted for a mobile DBI,
+and no product-version-only fallback is admitted.
 
 ## What actually runs
 
